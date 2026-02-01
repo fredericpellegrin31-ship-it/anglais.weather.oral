@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Weather Challenge - Spécial Oral</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap');
+        
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background: linear-gradient(135deg, #00b4db 0%, #0083b0 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow-x: hidden;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 2rem;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+        }
+
+        .voice-btn {
+            transition: all 0.3s ease;
+        }
+
+        .voice-btn.listening {
+            background-color: #ef4444;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1.05); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .floating {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container" class="w-full max-w-2xl p-4 md:p-8">
+        <div id="start-screen" class="glass-card p-8 text-center">
+            <h1 class="text-4xl md:text-6xl font-bold text-blue-600 mb-4 floating">☀️ The Weather Game ☁️</h1>
+            <p class="text-xl text-gray-700 mb-8">Regarde l'image et décris la météo en anglais !</p>
+            <button onclick="startGame()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 px-10 rounded-full text-2xl transition-all shadow-lg">
+                ACTIVER MON MICRO 🎤
+            </button>
+            <p class="mt-4 text-sm text-gray-500">Note: Utilise Chrome ou Edge pour la reconnaissance vocale.</p>
+        </div>
+
+        <div id="game-screen" class="glass-card p-6 md:p-8 hidden">
+            <div class="flex justify-between items-center mb-8">
+                <div class="bg-blue-100 px-4 py-2 rounded-full">
+                    <span class="text-blue-800 font-bold text-xl">Score : <span id="score">0</span> ⭐</span>
+                </div>
+                <div class="bg-gray-100 px-4 py-2 rounded-full">
+                    <span class="text-gray-800 font-bold text-xl">Question : <span id="current-q">1</span>/7</span>
+                </div>
+            </div>
+
+            <div class="text-center mb-8">
+                <h2 class="text-xl text-gray-600 mb-4">What's the weather like?</h2>
+                <div class="flex justify-center mb-6">
+                    <img id="target-image" src="" alt="Météo" class="w-64 h-64 object-contain drop-shadow-2xl">
+                </div>
+                
+                <div id="feedback" class="h-12 text-2xl font-bold mb-4"></div>
+
+                <button id="mic-btn" onclick="toggleListening()" class="voice-btn bg-blue-500 text-white p-6 rounded-full shadow-xl hover:scale-110">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                    </svg>
+                </button>
+                <p id="instruction-text" class="mt-4 text-gray-500 font-medium">Clique pour parler</p>
+                <p id="transcript" class="mt-2 italic text-blue-400 min-h-[1.5em]"></p>
+            </div>
+        </div>
+
+        <div id="end-screen" class="glass-card p-10 text-center hidden">
+            <div id="trophy" class="text-8xl mb-4">🏆</div>
+            <h2 id="end-title" class="text-4xl font-bold text-gray-800 mb-4">Bravo !</h2>
+            <p id="final-result" class="text-2xl text-blue-600 font-bold mb-4"></p>
+            <p id="rank-message" class="text-lg text-gray-600 mb-8"></p>
+            <button onclick="location.reload()" class="bg-gray-800 hover:bg-black text-white font-bold py-3 px-8 rounded-full transition-all">
+                REJOUER 🔄
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const vocabulary = [
+            { word: "SUNNY", image: "sunny.png" },
+            { word: "RAINING", image: "raining.png" },
+            { word: "WINDY", image: "windy.png" },
+            { word: "FOGGY", image: "foggy.png" },
+            { word: "SNOWING", image: "snowing.png" },
+            { word: "STORMY", image: "stormy.png" },
+            { word: "CLOUDY", image: "cloudy.png" }
+        ];
+
+        let score = 0;
+        let currentQuestion = 0;
+        let shuffledVocab = [];
+        let recognition;
+        let isListening = false;
+
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.lang = 'en-US';
+            recognition.continuous = false;
+            recognition.interimResults = false;
+
+            recognition.onresult = (event) => {
+                const result = event.results[0][0].transcript.toUpperCase();
+                document.getElementById('transcript').innerText = `Tu as dit : "${result}"`;
+                checkVoiceAnswer(result);
+            };
+
+            recognition.onend = () => {
+                stopListeningUI();
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Erreur micro:", event.error);
+                stopListeningUI();
+                document.getElementById('feedback').innerText = "⚠️ Erreur micro";
+            };
+        } else {
+            alert("Désolé, votre navigateur ne supporte pas la reconnaissance vocale. Utilisez Chrome.");
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            shuffledVocab = [...vocabulary].sort(() => Math.random() - 0.5);
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            if (currentQuestion >= shuffledVocab.length) {
+                endGame();
+                return;
+            }
+
+            const current = shuffledVocab[currentQuestion];
+            document.getElementById('target-image').src = current.image;
+            document.getElementById('current-q').innerText = currentQuestion + 1;
+            document.getElementById('feedback').innerText = "";
+            document.getElementById('transcript').innerText = "";
+            document.getElementById('feedback').className = "h-12 text-2xl font-bold mb-4";
+        }
+
+        function toggleListening() {
+            if (isListening) {
+                recognition.stop();
+            } else {
+                try {
+                    recognition.start();
+                    startListeningUI();
+                } catch(e) {
+                    console.error(e);
+                }
+            }
+        }
+
+        function startListeningUI() {
+            isListening = true;
+            const btn = document.getElementById('mic-btn');
+            btn.classList.add('listening');
+            document.getElementById('instruction-text').innerText = "Je t'écoute...";
+        }
+
+        function stopListeningUI() {
+            isListening = false;
+            const btn = document.getElementById('mic-btn');
+            btn.classList.remove('listening');
+            document.getElementById('instruction-text').innerText = "Clique pour parler";
+        }
+
+        function checkVoiceAnswer(result) {
+            const correctWord = shuffledVocab[currentQuestion].word;
+            const feedbackEl = document.getElementById('feedback');
+            
+            // On vérifie si le mot clé est présent dans la phrase prononcée
+            if (result.includes(correctWord)) {
+                score++;
+                document.getElementById('score').innerText = score;
+                feedbackEl.innerText = "EXCELLENT ! 🌈";
+                feedbackEl.classList.add('text-green-600');
+                
+                confetti({
+                    particleCount: 40,
+                    spread: 50,
+                    origin: { y: 0.8 },
+                    colors: ['#00b4db', '#4caf50', '#ffeb3b']
+                });
+
+                setTimeout(() => {
+                    currentQuestion++;
+                    loadQuestion();
+                }, 1500);
+            } else {
+                feedbackEl.innerText = "TRY AGAIN ! 🎤";
+                feedbackEl.classList.add('text-blue-500');
+            }
+        }
+
+        function endGame() {
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.remove('hidden');
+            document.getElementById('final-result').innerText = `Tu as obtenu ${score} étoiles météo ! ⭐`;
+            
+            let rank = "";
+            let trophy = "🌈";
+            let title = "Bravo !";
+
+            if (score === 7) { 
+                title = "Perfect! ☀️";
+                rank = "Tu es un véritable présentateur météo !"; 
+                trophy = "🏆"; 
+            } else if (score >= 4) { 
+                title = "Very Good! 🌤️";
+                rank = "Tu connais bien ton vocabulaire !"; 
+                trophy = "🌟"; 
+            } else { 
+                title = "Keep going! 💪";
+                rank = "Encore un peu d'entraînement !"; 
+                trophy = "☁️"; 
+            }
+            
+            document.getElementById('end-title').innerText = title;
+            document.getElementById('rank-message').innerText = rank;
+            document.getElementById('trophy').innerText = trophy;
+
+            confetti({
+                particleCount: 150,
+                spread: 70,
+                origin: { y: 0.6 }
+            });
+        }
+    </script>
+</body>
+</html>
